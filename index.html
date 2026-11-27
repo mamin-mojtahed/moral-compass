@@ -160,6 +160,7 @@
 
             let isCalibrating = false;
             let isFollowingCompass = false;
+            let hasAbsoluteOrientation = false;
             let calibrationAngle = 0;
             let calibrationSpeed = 1.0;
 
@@ -169,17 +170,32 @@
 
                 let heading = null;
 
-                // Per user request, only use webkitCompassHeading
-                if ('webkitCompassHeading' in event && event.webkitCompassHeading !== null) {
+                if ('webkitCompassHeading' in event && event.webkitCompassHeading !== null && event.webkitCompassHeading !== undefined) {
+                    // iOS WebKit
                     heading = event.webkitCompassHeading;
-                } else {
-                    // User requested iOS WebKit only
+                } else if ((event.type === 'deviceorientationabsolute' || event.absolute === true) && event.alpha !== null && event.alpha !== undefined) {
+                    // Android / W3C absolute orientation
+                    hasAbsoluteOrientation = true;
+                    const screenAngle = (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number')
+                        ? window.screen.orientation.angle
+                        : (typeof window.orientation === 'number' ? window.orientation : 0);
+                    heading = (360 - event.alpha + screenAngle + 360) % 360;
+                } else if (event.type === 'deviceorientation' && 'ondeviceorientationabsolute' in window) {
+                    // On browsers supporting deviceorientationabsolute (e.g. Android Chrome),
+                    // ignore relative deviceorientation events when sensor data is present.
+                    if (hasAbsoluteOrientation || (event.alpha !== null && event.alpha !== undefined)) {
+                        return;
+                    }
+                }
+
+                if (heading === null) {
                     const msgEl = document.getElementById('messageText');
-                    if (msgEl && !msgEl.textContent.includes('WebKit')) {
-                        showMessage('Compass unsupported. This app requires iOS WebKit.', 'error');
+                    if (msgEl && !msgEl.textContent.includes('unsupported')) {
+                        showMessage('Compass unsupported on this device or browser.', 'error');
                     }
                     // Stop listening to save resources if not supported
                     window.removeEventListener('deviceorientation', handleOrientation);
+                    window.removeEventListener('deviceorientationabsolute', handleOrientation);
                     return;
                 }
                 
@@ -255,7 +271,10 @@
             }
             
             function addOrientationListener() {
-                if (window.DeviceMotionEvent) {
+                if (window.DeviceOrientationEvent || window.DeviceMotionEvent) {
+                    if ('ondeviceorientationabsolute' in window) {
+                        window.addEventListener('deviceorientationabsolute', handleOrientation);
+                    }
                     window.addEventListener('deviceorientation', handleOrientation);
                     
                     if (startButton) {
